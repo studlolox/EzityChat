@@ -3732,6 +3732,113 @@ describe('createActivityPhaseWiring', () => {
     expect(parts[5]).toMatchObject({ activity_end_index: 3, activity_count: 2 });
     expect(parts[7]).toMatchObject({ activity_start_index: 4, activity_count: 2 });
   });
+
+  it('closes any prior phase before an inline canvas tool call and excludes the canvas call', async () => {
+    const parts: LooseContentPart[] = [
+      { type: ContentTypes.TOOL_CALL, tool_call: { id: 'tool-1' } },
+    ];
+    const generatePhase = jest.fn(async () => ({ label: 'Gathered source material' }));
+    const wiring = createActivityPhaseWiring({
+      getContentParts: () => parts,
+      bumpIndexOffset: jest.fn(),
+      emitLabelEvent: jest.fn(async () => undefined),
+      trackPendingFill: jest.fn(),
+      generatePhase,
+    });
+    await wiring.hook(batch('tool-1'), new AbortController().signal);
+    parts.push({ type: ContentTypes.TOOL_CALL, tool_call: { id: 'tool-2' } });
+    await wiring.hook(batch('tool-2'), new AbortController().signal);
+    parts.push({
+      type: ContentTypes.TOOL_CALL,
+      tool_call: { id: 'canvas-1' },
+    });
+    await wiring.hook(
+      {
+        entries: [
+          {
+            toolName: 'create_canvas_document',
+            toolInput: { title: 'Notes.md', content: '# Hi' },
+            toolUseId: 'canvas-1',
+            status: 'success',
+            toolOutput: '{"success":true}',
+          },
+        ],
+      } as never,
+      new AbortController().signal,
+    );
+
+    wiring.complete();
+    await flushDetached();
+
+    expect(generatePhase).toHaveBeenCalledTimes(1);
+    expect(parts[3]).toMatchObject({
+      type: ContentTypes.ACTIVITY_LABEL,
+      activity_label_type: 'phase',
+      activity_start_index: 0,
+      activity_end_index: 2,
+      activity_count: 2,
+    });
+  });
+
+  it('does not emit a phase when thinking only precedes an inline canvas tool call', async () => {
+    const parts: LooseContentPart[] = [{ type: ContentTypes.THINK, think: 'Drafting notes' }];
+    const generatePhase = jest.fn(async () => ({ label: 'Should not run' }));
+    const wiring = createActivityPhaseWiring({
+      getContentParts: () => parts,
+      bumpIndexOffset: jest.fn(),
+      emitLabelEvent: jest.fn(async () => undefined),
+      trackPendingFill: jest.fn(),
+      generatePhase,
+    });
+    const handlers = wiring.handlers({
+      [GraphEvents.ON_RUN_STEP]: { handle: jest.fn() },
+      [GraphEvents.ON_REASONING_DELTA]: { handle: jest.fn() },
+    });
+    handlers?.[GraphEvents.ON_RUN_STEP]?.handle(
+      GraphEvents.ON_RUN_STEP,
+      {
+        id: 'think-step',
+        stepDetails: {
+          type: StepTypes.MESSAGE_CREATION,
+          message_creation: { message_id: 'm', content_type: 'think' },
+        },
+      } as never,
+      undefined,
+      undefined,
+    );
+    handlers?.[GraphEvents.ON_REASONING_DELTA]?.handle(
+      GraphEvents.ON_REASONING_DELTA,
+      {
+        id: 'think-step',
+        delta: { content: { type: ContentTypes.THINK, think: 'Drafting notes' } },
+      } as never,
+      undefined,
+      undefined,
+    );
+    parts.push({
+      type: ContentTypes.TOOL_CALL,
+      tool_call: { id: 'canvas-1' },
+    });
+    await wiring.hook(
+      {
+        entries: [
+          {
+            toolName: 'create_canvas_document',
+            toolInput: { title: 'Notes.md', content: '# Hi' },
+            toolUseId: 'canvas-1',
+            status: 'success',
+            toolOutput: '{"success":true}',
+          },
+        ],
+      } as never,
+      new AbortController().signal,
+    );
+
+    wiring.complete();
+    await flushDetached();
+
+    expect(generatePhase).not.toHaveBeenCalled();
+  });
 });
 
 describe('createAssistantPhaseStampingHandlers', () => {

@@ -1,4 +1,4 @@
-import { Constants, ContentTypes } from 'librechat-data-provider';
+import { Constants, ContentTypes, isInlineCanvasToolName } from 'librechat-data-provider';
 import type { TMessage, TActivityLabelEvent, TMessageContentParts } from 'librechat-data-provider';
 import { findResponseMessageIndex } from '../steer';
 import { hasParallelLanes } from '../lanes';
@@ -186,6 +186,15 @@ function getActivityBlockTypes(): Set<string> {
   return activityBlockTypes;
 }
 
+/** True when a part is an inline Canvas tool call rendered directly in chat. */
+export function isInlineCanvasToolPart(part: TMessageContentParts | undefined): boolean {
+  if (part?.type !== ContentTypes.TOOL_CALL) {
+    return false;
+  }
+  const name = (part[ContentTypes.TOOL_CALL] as { name?: string } | undefined)?.name;
+  return isInlineCanvasToolName(name);
+}
+
 /**
  * True at a hard UI boundary — where a fold has to stop.
  *
@@ -195,7 +204,7 @@ function getActivityBlockTypes(): Set<string> {
  * including a two-word reply on a provider that never stamps `phase`, which
  * the server's own 200-character rule would let through. Long commentary ends
  * a fold too, matching `SUBSTANTIAL_TEXT_CHARS`, so a card cannot swallow an
- * essay. Steers and existing phase markers end one because the server says so.
+ * essay. Steers, inline Canvas cards, and existing phase markers end one.
  */
 function isFoldBoundaryPart(part: TMessageContentParts | undefined): boolean {
   if (part == null) {
@@ -213,14 +222,17 @@ function isFoldBoundaryPart(part: TMessageContentParts | undefined): boolean {
       (part as { phase?: string }).phase !== 'commentary' || text.length > SUBSTANTIAL_TEXT_CHARS
     );
   }
+  if (isInlineCanvasToolPart(part)) {
+    return true;
+  }
   return !getActivityBlockTypes().has(part.type);
 }
 
 /**
  * True when the part is one an activity label can CLAIM. Mirrors
- * `isGroupableToolCall` plus the block's reasoning and commentary members: a
- * handoff call is never groupable, so a label covering only handoffs claims
- * nothing and renders standalone rather than heading a group.
+ * `isGroupableToolCall` plus the block's reasoning and commentary members:
+ * handoff and inline Canvas calls are never groupable, so a label covering
+ * only those claims nothing and renders standalone rather than heading a group.
  */
 function claimsActivity(part: TMessageContentParts | undefined): boolean {
   if (part == null) {
@@ -236,7 +248,10 @@ function claimsActivity(part: TMessageContentParts | undefined): boolean {
     return false;
   }
   const name = (part[ContentTypes.TOOL_CALL] as { name?: string } | undefined)?.name;
-  return typeof name !== 'string' || !name.startsWith(Constants.LC_TRANSFER_TO_);
+  return (
+    typeof name !== 'string' ||
+    (!name.startsWith(Constants.LC_TRANSFER_TO_) && !isInlineCanvasToolName(name))
+  );
 }
 
 /**
@@ -695,15 +710,134 @@ export function groupActivityPhases(
     }
     pushContent(adjacent, cursor);
   }
+  const normalizedSegments = segments.flatMap((segment) =>
+    segment.type === 'phase' ? splitInlineCanvasFromPhaseSegment(segment) : segment,
+  );
   if (!foldable) {
-    return segments;
+    return normalizedSegments;
   }
-  const tail = segments.length - 1;
-  return segments.flatMap((segment, position) =>
+  const tail = normalizedSegments.length - 1;
+  return normalizedSegments.flatMap((segment, position) =>
     segment.type === 'content'
       ? synthesizeActivityFolds(segment, live && position === tail)
       : segment,
   );
+}
+
+/**
+ * Lifts inline Canvas tool calls (and batch labels that only cover them) out of
+ * a completed phase segment so Canvas cards always render directly in chat
+ * rather than inside a collapsed phase disclosure.
+ */
+function splitInlineCanvasFromPhaseSegment(
+  segment: Extract<ActivityPhaseSegment, { type: 'phase' }>,
+): ActivityPhaseSegment[] {
+  if (!segment.content.some(isInlineCanvasToolPart)) {
+    return [segment];
+  }
+  const canvasIds = new Set<string>();
+  const nonCanvasIds = new Set<string>();
+  for (const child of segment.content) {
+    if (child?.type !== ContentTypes.TOOL_CALL) {
+      continue;
+    }
+    const id = (child[ContentTypes.TOOL_CALL] as { id?: string } | undefined)?.id;
+    if (!id) {
+      continue;
+    }
+    if (isInlineCanvasToolPart(child)) {
+      canvasIds.add(id);
+    } else {
+      nonCanvasIds.add(id);
+    }
+  }
+  const isCanvasOnlyBatchLabel = (child: TMessageContentParts | undefined): boolean => {
+    if (getBatchActivityLabelPart(child) == null) {
+      return false;
+    }
+    const ids = (child as { tool_call_ids?: unknown }).tool_call_ids;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return false;
+    }
+    let coversCanvas = false;
+    for (const id of ids) {
+      if (typeof id !== 'string') {
+        continue;
+      }
+      if (canvasIds.has(id)) {
+        coversCanvas = true;
+      } else if (nonCanvasIds.has(id)) {
+        return false;
+      }
+    }
+    return coversCanvas;
+  };
+  const firstPhaseActivityPos = segment.content.findIndex(
+    (child) =>
+      child?.type === ContentTypes.AGENT_UPDATE ||
+      (child?.type === ContentTypes.TOOL_CALL && !isInlineCanvasToolPart(child)),
+  );
+  if (firstPhaseActivityPos === -1) {
+    return [
+      {
+        type: 'content',
+        content: segment.content,
+        contentIndices: segment.contentIndices,
+        startIndex: segment.startIndex,
+      },
+    ];
+  }
+
+  const leadingCanvas = {
+    content: [] as Array<TMessageContentParts | undefined>,
+    contentIndices: [] as number[],
+  };
+  const trailingCanvas = {
+    content: [] as Array<TMessageContentParts | undefined>,
+    contentIndices: [] as number[],
+  };
+  const retained = {
+    content: [] as Array<TMessageContentParts | undefined>,
+    contentIndices: [] as number[],
+  };
+  for (let position = 0; position < segment.content.length; position += 1) {
+    const child = segment.content[position];
+    const childIndex = segment.contentIndices[position];
+    if (isInlineCanvasToolPart(child) || isCanvasOnlyBatchLabel(child)) {
+      const target = position < firstPhaseActivityPos ? leadingCanvas : trailingCanvas;
+      target.content.push(child);
+      target.contentIndices.push(childIndex);
+    } else {
+      retained.content.push(child);
+      retained.contentIndices.push(childIndex);
+    }
+  }
+
+  const out: ActivityPhaseSegment[] = [];
+  if (leadingCanvas.contentIndices.length > 0) {
+    out.push({
+      type: 'content',
+      content: leadingCanvas.content,
+      contentIndices: leadingCanvas.contentIndices,
+      startIndex: leadingCanvas.contentIndices[0],
+    });
+  }
+  out.push({
+    ...segment,
+    content: retained.content,
+    contentIndices: retained.contentIndices,
+    startIndex: retained.contentIndices[0] ?? segment.startIndex,
+    hasContent: retained.content.some(isVisibleContentPart),
+  });
+  if (trailingCanvas.contentIndices.length > 0) {
+    out.push({
+      type: 'content',
+      content: trailingCanvas.content,
+      contentIndices: trailingCanvas.contentIndices,
+      startIndex: trailingCanvas.contentIndices[0],
+    });
+  }
+  return out;
 }
 
 /**

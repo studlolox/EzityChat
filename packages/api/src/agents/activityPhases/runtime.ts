@@ -7,6 +7,7 @@ import {
   advanceOpaqueReasoning,
   trimTruncatedReasoning,
   OPAQUE_REASONING_START,
+  isInlineCanvasToolName,
 } from 'librechat-data-provider';
 import type { EventHandler, HookCallback, HookInputByEvent } from '@librechat/agents';
 import type { OpaqueReasoningCursor } from 'librechat-data-provider';
@@ -1495,6 +1496,36 @@ export function createActivityPhaseWiring(deps: ActivityPhaseHostDeps): Activity
     if (trackedEntries.length === 0) {
       pendingReasoning.delete(reasoningKey);
       return {};
+    }
+    if (trackedEntries.some((entry) => isInlineCanvasToolName(entry.toolName))) {
+      const nonCanvasEntries = trackedEntries.filter(
+        (entry) => !isInlineCanvasToolName(entry.toolName),
+      );
+      if (nonCanvasEntries.length === 0) {
+        const boundaryIndex =
+          pendingLane?.startIndex != null && batchStartIndex != null
+            ? Math.min(pendingLane.startIndex, batchStartIndex)
+            : batchStartIndex;
+        pendingReasoning.delete(reasoningKey);
+        if (boundaryIndex != null) {
+          close(undefined, boundaryIndex);
+        }
+        return {};
+      }
+      trackedEntries = nonCanvasEntries;
+      ids = new Set(trackedEntries.map((entry) => entry.toolUseId));
+      batchStartIndex = undefined;
+      for (const index of indices) {
+        const part = parts[index];
+        if (
+          part?.type === ContentTypes.TOOL_CALL &&
+          typeof part.tool_call?.id === 'string' &&
+          ids.has(part.tool_call.id)
+        ) {
+          batchStartIndex = index;
+          break;
+        }
+      }
     }
     const entries = trackedEntries.map((entry: BatchEntry) => ({
       toolName: entry.toolName,

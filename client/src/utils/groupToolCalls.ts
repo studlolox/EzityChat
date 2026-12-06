@@ -1,5 +1,10 @@
-import { Constants, ContentTypes, ToolCallTypes } from 'librechat-data-provider';
 import { getActivityLabelText, getBatchActivityLabelPart } from '@librechat/chat';
+import {
+  Constants,
+  ContentTypes,
+  ToolCallTypes,
+  isInlineCanvasToolName,
+} from 'librechat-data-provider';
 import type { TMessageContentParts, Agents } from 'librechat-data-provider';
 import type { PartWithIndex } from '~/components/Chat/Messages/Content/ParallelContent';
 
@@ -39,7 +44,10 @@ function isGroupableToolCall(part: TMessageContentParts): boolean {
   }
   const isStandardToolCall =
     'args' in toolCall && (!toolCall.type || toolCall.type === ToolCallTypes.TOOL_CALL);
-  if (isStandardToolCall && toolCall.name?.startsWith(Constants.LC_TRANSFER_TO_)) {
+  if (
+    isStandardToolCall &&
+    (toolCall.name?.startsWith(Constants.LC_TRANSFER_TO_) || isInlineCanvasToolName(toolCall.name))
+  ) {
     return false;
   }
   return true;
@@ -76,15 +84,15 @@ function countToolCalls(parts: PartWithIndex[]): number {
 }
 
 /**
- * True when the label covers ANY `transfer_to_*` handoff call. Transfer
- * parts are never groupable, so the flush at the handoff card leaves such a
- * label with nothing to head — it can only orphan into a stray line after
- * cards that already show everything (the handoff card names the
- * destination; mixed batches keep their tool cards). Content persisted
- * before the server stopped claiming labels for handoff batches still
- * carries these; they are dropped at render.
+ * True when the label covers ANY non-groupable call (`transfer_to_*` handoff or
+ * inline Canvas card). Those parts are never groupable, so the flush at the
+ * standalone card leaves such a label with nothing to head — it can only orphan
+ * into a stray line after cards that already render directly in chat.
  */
-function coversTransferCall(labelPart: TMessageContentParts, allParts: PartWithIndex[]): boolean {
+function coversNonGroupableCall(
+  labelPart: TMessageContentParts,
+  allParts: PartWithIndex[],
+): boolean {
   const ids = (labelPart as { tool_call_ids?: unknown }).tool_call_ids;
   if (!Array.isArray(ids) || ids.length === 0) {
     return false;
@@ -95,7 +103,11 @@ function coversTransferCall(labelPart: TMessageContentParts, allParts: PartWithI
         return false;
       }
       const toolCall = part[ContentTypes.TOOL_CALL] as Agents.ToolCall | undefined;
-      return toolCall?.id === id && toolCall?.name?.startsWith(Constants.LC_TRANSFER_TO_) === true;
+      return (
+        toolCall?.id === id &&
+        (toolCall?.name?.startsWith(Constants.LC_TRANSFER_TO_) === true ||
+          isInlineCanvasToolName(toolCall?.name))
+      );
     }),
   );
 }
@@ -197,10 +209,10 @@ export function groupSequentialToolCalls(parts: PartWithIndex[]): GroupedPart[] 
       flushWithoutLabel();
       if (claimed.length > 0) {
         result.push({ type: 'tool-group', parts: claimed, labelPart: item });
-      } else if (!coversTransferCall(item.part, parts)) {
+      } else if (!coversNonGroupableCall(item.part, parts)) {
         /** Orphan label (block parts hidden/filtered): renders standalone —
-         *  UNLESS its batch contained a handoff call, where the cards
-         *  already say everything and the label would be a stray line. */
+         *  UNLESS its batch contained a non-groupable call (handoff or inline
+         *  Canvas), where the cards already render directly in chat. */
         result.push({ type: 'single', part: item });
       }
       continue;

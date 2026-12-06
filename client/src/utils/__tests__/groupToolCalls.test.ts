@@ -306,6 +306,59 @@ describe('groupSequentialToolCalls reasoning transparency', () => {
     const result = groupSequentialToolCalls(withIndex([transferPart(), transferPart()]));
     expect(result.map((g) => g.type)).toEqual(['single', 'single']);
   });
+
+  it('keeps inline canvas tool calls outside thinking and tool groups', () => {
+    const canvasPart = (
+      id: string,
+      name: string = 'create_canvas_document',
+    ): TMessageContentParts =>
+      ({
+        type: ContentTypes.TOOL_CALL,
+        [ContentTypes.TOOL_CALL]: { id, name, args: '{}', output: '{}' },
+      }) as unknown as TMessageContentParts;
+
+    const singleCanvasWithThink = groupSequentialToolCalls(
+      withIndex([think('planning'), canvasPart('c1', 'create_canvas_document'), textPart()]),
+    );
+    expect(singleCanvasWithThink.map((g) => g.type)).toEqual(['single', 'single', 'single']);
+
+    const researchThenCanvas = groupSequentialToolCalls(
+      withIndex([
+        think('research'),
+        toolCall('t1'),
+        canvasPart('c2', 'propose_canvas_edit'),
+        canvasPart('c3', 'create_mindmap_board'),
+      ]),
+    );
+    expect(researchThenCanvas.map((g) => g.type)).toEqual(['tool-group', 'single', 'single']);
+    expect(
+      researchThenCanvas[0].type === 'tool-group' && researchThenCanvas[0].parts.map((p) => p.idx),
+    ).toEqual([0, 1]);
+  });
+
+  it('drops batch activity labels that only cover an inline canvas tool call', () => {
+    const canvasCall: TMessageContentParts = {
+      type: ContentTypes.TOOL_CALL,
+      [ContentTypes.TOOL_CALL]: {
+        id: 'canvas-1',
+        name: 'create_canvas_document',
+        args: '{}',
+        output: '{}',
+      },
+    } as unknown as TMessageContentParts;
+    const canvasLabel: TMessageContentParts = {
+      type: ContentTypes.ACTIVITY_LABEL,
+      [ContentTypes.ACTIVITY_LABEL]: 'Created canvas document',
+      tool_call_ids: ['canvas-1'],
+      pending: false,
+    } as unknown as TMessageContentParts;
+
+    const grouped = groupSequentialToolCalls(
+      withIndex([think('planning'), canvasCall, canvasLabel, textPart()]),
+    );
+    expect(grouped.map((g) => g.type)).toEqual(['single', 'single', 'single']);
+    expect(grouped.map((g) => (g.type === 'single' ? g.part.idx : -1))).toEqual([0, 1, 3]);
+  });
 });
 
 it('keeps a trailing thought in the preceding named batch', () => {

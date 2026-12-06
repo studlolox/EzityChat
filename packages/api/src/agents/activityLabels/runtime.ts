@@ -1,6 +1,6 @@
 import { logger } from '@librechat/data-schemas';
-import { Constants } from 'librechat-data-provider';
 import { initializeModel } from '@librechat/agents';
+import { Constants, isInlineCanvasToolName } from 'librechat-data-provider';
 import type { ClientOptions, HookCallback, HookInputByEvent, Providers } from '@librechat/agents';
 
 type PostToolBatchInput = HookInputByEvent['PostToolBatch'];
@@ -533,15 +533,17 @@ export function createActivityLabelHook(
     ) {
       return {};
     }
-    /** A batch containing ANY handoff call gets no label — mixed batches
-     *  included. Transfer parts are never groupable on the client, so the
-     *  flush at the transfer card leaves the label with nothing to head and
-     *  it could only orphan into a stray line after the cards; the handoff
-     *  card already names the destination and the tool cards still show the
-     *  work. Skipped BEFORE the quota so handoffs never consume
-     *  `maxPerRun`. */
+    /** A batch containing ANY handoff or inline Canvas call gets no label —
+     *  mixed batches included. Those parts are never groupable on the client,
+     *  so the flush at the standalone card leaves the label with nothing to
+     *  head and it could only orphan into a stray line after the cards.
+     *  Skipped BEFORE the quota so they never consume `maxPerRun`. */
     if (
-      input.entries.some((entry) => entry.toolName?.startsWith(Constants.LC_TRANSFER_TO_) === true)
+      input.entries.some(
+        (entry) =>
+          entry.toolName?.startsWith(Constants.LC_TRANSFER_TO_) === true ||
+          isInlineCanvasToolName(entry.toolName),
+      )
     ) {
       return {};
     }

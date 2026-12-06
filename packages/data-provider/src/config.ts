@@ -5134,6 +5134,22 @@ export const imageGenTools = new Set([
 ]);
 
 /**
+ * Tool names that render an inline Canvas card directly in the chat stream
+ * rather than inside collapsible thinking or tool-activity folds.
+ */
+export const inlineCanvasTools: ReadonlySet<string> = new Set([
+  'create_canvas_document',
+  'propose_canvas_edit',
+  'create_canvas_board',
+  'create_mindmap_board',
+]);
+
+/** Returns true when `name` is a Canvas tool rendered inline in chat. */
+export function isInlineCanvasToolName(name: string | undefined): boolean {
+  return typeof name === 'string' && inlineCanvasTools.has(name);
+}
+
+/**
  * Enum for collections using infinite queries
  */
 export enum InfiniteCollections {

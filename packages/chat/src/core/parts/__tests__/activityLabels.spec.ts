@@ -957,3 +957,84 @@ describe('groupActivityPhases — live tail and handoffs', () => {
     expect(segments?.[1]).toMatchObject({ live: true, contentIndices: [2] });
   });
 });
+
+describe('groupActivityPhases — inline canvas boundary', () => {
+  const tool = (id: string, name = 'lookup'): TMessageContentParts =>
+    ({
+      type: ContentTypes.TOOL_CALL,
+      [ContentTypes.TOOL_CALL]: { id, name, args: '{}', output: 'ok' },
+    }) as unknown as TMessageContentParts;
+  const think = { type: ContentTypes.THINK, think: 'planning' } as unknown as TMessageContentParts;
+  const childLabel = (label: string, toolCallIds?: string[]): TMessageContentParts =>
+    labelPart({
+      activity_label: label,
+      pending: false,
+      ...(toolCallIds != null && { tool_call_ids: toolCallIds }),
+    }) as unknown as TMessageContentParts;
+
+  it('never folds an inline canvas call with preceding thinking while live', () => {
+    const canvas = tool('c1', 'create_canvas_document');
+    expect(groupActivityPhases([think, canvas], undefined, true)).toBeUndefined();
+  });
+
+  it('keeps an inline canvas call in its own content segment after a synthesized fold', () => {
+    const canvas = tool('c1', 'create_canvas_document');
+    const segments = groupActivityPhases([
+      tool('t1'),
+      childLabel('Read config', ['t1']),
+      tool('t2'),
+      childLabel('Searched codebase', ['t2']),
+      canvas,
+      childLabel('Created document', ['c1']),
+    ]);
+
+    expect(segments?.map((segment) => segment.type)).toEqual(['phase', 'content']);
+    expect(segments?.[0].contentIndices).toEqual([0, 1, 2, 3]);
+    expect(segments?.[1].contentIndices).toEqual([4, 5]);
+  });
+
+  it('lifts inline canvas calls out of a completed server phase marker', () => {
+    const canvas = tool('c1', 'propose_canvas_edit');
+    const phase = labelPart({
+      activity_label: 'Inspected config and updated canvas',
+      activity_label_type: 'phase',
+      activity_start_index: 0,
+      activity_end_index: 5,
+      pending: false,
+    }) as unknown as TMessageContentParts;
+
+    const segments = groupActivityPhases([
+      think,
+      tool('t1', 'read_file'),
+      childLabel('Read config', ['t1']),
+      canvas,
+      childLabel('Proposed edit', ['c1']),
+      phase,
+    ]);
+
+    expect(segments?.map((segment) => segment.type)).toEqual(['phase', 'content']);
+    expect(segments?.[0].contentIndices).toEqual([0, 1, 2]);
+    expect(segments?.[1].contentIndices).toEqual([3, 4]);
+  });
+
+  it('demotes a completed server phase with only thinking and inline canvas calls to content', () => {
+    const canvas = tool('c1', 'create_mindmap_board');
+    const phase = labelPart({
+      activity_label: 'Created mindmap',
+      activity_label_type: 'phase',
+      activity_start_index: 0,
+      activity_end_index: 3,
+      pending: false,
+    }) as unknown as TMessageContentParts;
+
+    const segments = groupActivityPhases([
+      think,
+      canvas,
+      childLabel('Created mindmap', ['c1']),
+      phase,
+    ]);
+
+    expect(segments?.map((segment) => segment.type)).toEqual(['content']);
+    expect(segments?.[0].contentIndices).toEqual([0, 1, 2]);
+  });
+});

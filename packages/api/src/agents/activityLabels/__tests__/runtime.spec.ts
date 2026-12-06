@@ -358,6 +358,27 @@ describe('createActivityLabelHook', () => {
     expect(mockInvoke).not.toHaveBeenCalled();
   });
 
+  it('claims nothing for an inline canvas tool batch', async () => {
+    const hook = createActivityLabelHook({ claimSlot, resolveLLM });
+    await hook(
+      batchInput({
+        entries: [
+          {
+            toolName: 'create_canvas_document',
+            toolInput: { title: 'Notes.md', content: '# Hi' },
+            toolUseId: 'canvas-1',
+            status: 'success',
+            toolOutput: '{"success":true}',
+          },
+        ],
+      }),
+      new AbortController().signal,
+    );
+    await flushDetached();
+    expect(slots).toHaveLength(0);
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
   it('skips subagent scopes entirely', async () => {
     const hook = createActivityLabelHook({ claimSlot, resolveLLM });
     await hook(batchInput({ agentId: 'subagent-1' }), new AbortController().signal);
