@@ -110,10 +110,17 @@ describe('ChatPane', () => {
   });
 
   it('replaces the composer with a note for a conversation the reader cannot continue', () => {
-    renderPane({ readOnlyNote: 'View only' });
+    const { container } = renderPane({ readOnlyNote: 'View only' });
 
     expect(screen.getByRole('note')).toHaveTextContent('View only');
     expect(screen.queryByRole('textbox', { name: 'Message' })).not.toBeInTheDocument();
+    expect(composerBand(container)).toHaveClass('composer-safe-bottom', 'sm:pb-0');
+  });
+
+  it('does not add safe-bottom padding outside the composer band', () => {
+    const { container } = renderPane();
+
+    expect(composerBand(container)).not.toHaveClass('composer-safe-bottom');
   });
 
   it('pins the badge below the header only in a conversation', () => {

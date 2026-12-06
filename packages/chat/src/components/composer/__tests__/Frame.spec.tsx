@@ -114,4 +114,21 @@ describe('ComposerFrame', () => {
     fireEvent.click(screen.getByText('Owned'));
     expect(onFocusDraft).toHaveBeenCalledTimes(2);
   });
+
+  it('seats the mobile surface flush to the bottom edge while keeping sm+ rounded pill chrome', () => {
+    const { container } = renderFrame();
+    const form = container.querySelector('form') as HTMLFormElement;
+    const surface = screen.getByTestId('composer-surface');
+
+    expect(form).not.toHaveClass('px-2');
+    expect(form).toHaveClass('sm:px-2');
+    expect(surface).toHaveClass(
+      'rounded-t-theme-surface-lg',
+      'sm:rounded-theme-surface-lg',
+      'composer-safe-bottom',
+      'sm:pb-0',
+      'border-b-0',
+      'sm:border-b',
+    );
+  });
 });
