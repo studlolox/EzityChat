@@ -125,10 +125,9 @@ describe('ComposerFrame', () => {
     expect(surface).toHaveClass(
       'rounded-t-theme-surface-lg',
       'sm:rounded-theme-surface-lg',
-      'composer-safe-bottom',
-      'sm:pb-0',
       'border-b-0',
       'sm:border-b',
     );
+    expect(surface).not.toHaveClass('composer-safe-bottom');
   });
 });

@@ -27,7 +27,7 @@ const framed = `${FIELD_OWN_FOCUS} rounded-xl border border-border-medium bg-tra
  *  type scale, and a max height that eases as the draft collapses. `data-listening` hides the
  *  caret and placeholder while dictation stands in for them; `data-locked` stops selection. */
 const composer =
-  'composer-text m-0 w-full resize-none overflow-y-auto bg-transparent px-5 py-3.25 md:py-3.5 placeholder:text-text-tertiary scrollbar-hover focus:outline-hidden focus:ring-0 focus:ring-offset-0 transition-[max-height] duration-200 motion-reduce:transition-none disabled:cursor-not-allowed data-listening:caret-transparent data-listening:placeholder:text-transparent data-locked:select-none';
+  'composer-text m-0 w-full resize-none overflow-y-auto bg-transparent px-5 py-3.25 leading-6 md:py-3.5 placeholder:text-text-tertiary scrollbar-hover focus:outline-hidden focus:ring-0 focus:ring-offset-0 transition-[max-height] duration-200 motion-reduce:transition-none disabled:cursor-not-allowed data-listening:caret-transparent data-listening:placeholder:text-transparent data-locked:select-none';
 
 /** The control is bare by default and the caller draws it. `field` is a form field like `Textarea`,
  *  with its outline and focus ring, that grows with its text. `framed` is the bordered, rounded

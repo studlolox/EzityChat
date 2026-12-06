@@ -5,9 +5,6 @@ import ComposerWaveform from '../bar/Waveform';
 import CollapseChat from '../CollapseChat';
 import useVisualRowCount from './rows';
 
-/** The textarea's resting height in pixels at the default root font size. */
-const INITIAL_HEIGHT = 44;
-
 export interface ComposerFieldProps {
   /** Receives the textarea element alongside the host's own ref. */
   textAreaRef: MutableRefObject<HTMLTextAreaElement | null>;
@@ -64,7 +61,7 @@ export default function ComposerField({
             inputRef?.(element);
             textAreaRef.current = element;
           }}
-          rows={1}
+          minRows={1}
           onFocus={(e: FocusEvent<HTMLTextAreaElement>) => {
             expand();
             onFocus?.(e);
@@ -73,11 +70,10 @@ export default function ComposerField({
             expand();
             onClick?.(e);
           }}
-          style={{ height: INITIAL_HEIGHT * remScale }}
           variant="composer"
           data-listening={listening || undefined}
           data-locked={locked || undefined}
-          className={compact ? 'max-h-13' : 'max-h-[45dvh] md:max-h-[55vh]'}
+          className={cn('min-h-11', compact ? 'max-h-13' : 'max-h-[45dvh] md:max-h-[55vh]')}
         />
         {listening && (
           <ComposerWaveform

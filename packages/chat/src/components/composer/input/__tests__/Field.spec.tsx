@@ -68,6 +68,7 @@ describe('ComposerField', () => {
     const textarea = screen.getByRole('textbox', { name: 'Message input' });
 
     expect(textarea).toHaveAttribute('id', 'composer');
+    expect(textarea).toHaveClass('leading-6');
     expect(textAreaRef.current).toBe(textarea);
     expect(inputRef).toHaveBeenCalledWith(textarea);
   });

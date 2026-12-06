@@ -118,9 +118,8 @@ export default function ComposerFrame({
               data-testid="composer-surface"
               onClick={handleSurfaceClick}
               className={cn(
-                /* Squared off and flush to the bottom edge below `sm`, absorbing any
-                   bottom safe-area inset inside the surface instead of leaving a chin under it. */
-                'rounded-t-theme-surface-lg sm:rounded-theme-surface-lg composer-safe-bottom relative flex w-full grow flex-col overflow-hidden sm:pb-0',
+                /* Squared off and flush to the bottom edge below `sm` with no chin beneath it. */
+                'rounded-t-theme-surface-lg sm:rounded-theme-surface-lg relative flex w-full grow flex-col overflow-hidden',
                 composerSurfaceClasses(),
                 'border-b-0 sm:border-b',
                 focused ? composerSurfaceShadow.focused : composerSurfaceShadow.blurred,
