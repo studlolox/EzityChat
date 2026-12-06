@@ -148,12 +148,14 @@ export const comfyEditImageSchema: Record<string, unknown> = editImageSchema;
 
 export interface ComfyToolExecuteOptions {
   userId: string;
+  conversationId?: string;
   imageOutputPath?: string;
   clientOptions?: ComfyClientOptions;
   uploadImageBuffer?: (params: {
     req: unknown;
     context: string;
     resize: boolean;
+    conversationId?: string;
     metadata: {
       buffer: Buffer;
       height: number;
@@ -255,6 +257,7 @@ export async function executeComfyGenerate(
         req: options.req,
         context: 'image_generation',
         resize: false,
+        ...(options.conversationId ? { conversationId: options.conversationId } : {}),
         metadata: {
           buffer: result.buffer,
           height: result.height,
@@ -482,6 +485,7 @@ export async function executeEditImage(
         req: options.req,
         context: 'image_generation',
         resize: false,
+        ...(options.conversationId ? { conversationId: options.conversationId } : {}),
         metadata: {
           buffer: result.buffer,
           height: result.height,

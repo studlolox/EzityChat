@@ -5,6 +5,7 @@ const { v4 } = require('uuid');
 const {
   isUUID,
   megabyte,
+  Constants,
   FileContext,
   FileSources,
   imageExtRegex,
@@ -355,6 +356,18 @@ const fileRecordExists = (stored) => createRecordExists((id) => db.findFileById(
  * @returns {Promise<MongoFile>} A promise that resolves to the DB representation (MongoFile)
  *  of the processed file. It throws an error if the file processing fails at any stage.
  */
+const resolveConversationId = (req, metadata) => {
+  const raw = metadata?.conversationId ?? req?.body?.conversationId;
+  if (typeof raw !== 'string') {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === Constants.NEW_CONVO) {
+    return undefined;
+  }
+  return trimmed;
+};
+
 const processFileURL = async ({
   fileStrategy,
   userId,
@@ -363,8 +376,10 @@ const processFileURL = async ({
   basePath,
   context,
   tenantId,
+  conversationId,
   req,
 }) => {
+  const resolvedConversationId = resolveConversationId(req, { conversationId });
   const retentionExpiryPromise = getRetentionExpiry(req);
   const { saveURL, getFileURL } = getStrategyFunctions(fileStrategy);
   try {
@@ -431,6 +446,7 @@ const processFileURL = async ({
             source: fileStrategy,
             type,
             context,
+            ...(resolvedConversationId ? { conversationId: resolvedConversationId } : {}),
             ...retentionExpiry,
             tenantId,
             width: dimensions.width,
@@ -501,6 +517,7 @@ const processImageFile = async ({ req, res, metadata, returnFile = false, sseStr
     () => retentionExpiryPromise,
   );
 
+  const resolvedConversationId = resolveConversationId(req, metadata);
   const fileInfo = {
     user: req.user.id,
     file_id,
@@ -512,6 +529,7 @@ const processImageFile = async ({ req, res, metadata, returnFile = false, sseStr
     context: FileContext.message_attachment,
     source,
     type: `image/${appConfig.imageOutputType}`,
+    ...(resolvedConversationId ? { conversationId: resolvedConversationId } : {}),
     ...retentionExpiry,
     width,
     height,
@@ -550,7 +568,14 @@ const processImageFile = async ({ req, res, metadata, returnFile = false, sseStr
  * @param {{ buffer: Buffer, width: number, height: number, bytes: number, filename: string, type: string, file_id: string }} [params.metadata] - Required metadata for the file if resize is false.
  * @returns {Promise<{ filepath: string, filename: string, source: string, type: string}>}
  */
-const uploadImageBuffer = async ({ req, context, metadata = {}, resize = true }) => {
+const uploadImageBuffer = async ({
+  req,
+  context,
+  metadata = {},
+  resize = true,
+  conversationId,
+}) => {
+  const resolvedConversationId = resolveConversationId(req, { conversationId });
   const retentionExpiryPromise = getRetentionExpiry(req);
   const appConfig = req.config;
   const source = getFileStrategy(appConfig, { isImage: true });
@@ -598,6 +623,7 @@ const uploadImageBuffer = async ({ req, context, metadata = {}, resize = true })
           context,
           source,
           type,
+          ...(resolvedConversationId ? { conversationId: resolvedConversationId } : {}),
           width,
           ...retentionExpiry,
           height,
@@ -720,6 +746,7 @@ const processFileUpload = async ({ req, res, metadata, sseStream, openai: provid
     { ...storedCleanup, trackWrite: true },
     async (beginWrite) => {
       const retentionExpiry = await retentionExpiryPromise;
+      const resolvedConversationId = resolveConversationId(req, metadata);
       beginWrite();
       return db.createFile(
         {
@@ -733,6 +760,7 @@ const processFileUpload = async ({ req, res, metadata, sseStream, openai: provid
           context: isAssistantUpload ? FileContext.assistants : FileContext.message_attachment,
           model: isAssistantUpload ? req.body.model : undefined,
           type: file.mimetype,
+          ...(resolvedConversationId ? { conversationId: resolvedConversationId } : {}),
           ...retentionExpiry,
           embedded,
           source,
@@ -1049,6 +1077,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
           filename: filename ?? sanitizeFilename(file.originalname),
           model: messageAttachment ? undefined : req.body.model,
           context: messageAttachment ? FileContext.message_attachment : FileContext.agents,
+          conversationId: resolveConversationId(req, metadata),
           tenantId: req.user.tenantId,
           embedded,
           height,
@@ -1426,6 +1455,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
       filename: filename ?? sanitizeFilename(file.originalname),
       context: messageAttachment ? FileContext.message_attachment : FileContext.agents,
       model: messageAttachment ? undefined : req.body.model,
+      conversationId: resolveConversationId(req, metadata),
       metadata: {
         ...(fileInfoMetadata ?? {}),
         ...uploadChoiceMetadata,
@@ -1687,8 +1717,9 @@ function base64ToBuffer(base64String) {
 
 async function saveBase64Image(
   url,
-  { req, file_id: _file_id, filename: _filename, endpoint, context, resolution },
+  { req, file_id: _file_id, filename: _filename, endpoint, context, resolution, conversationId },
 ) {
+  const resolvedConversationId = resolveConversationId(req, { conversationId });
   const retentionExpiryPromise = getRetentionExpiry(req);
   const appConfig = req.config;
   const effectiveResolution = resolution ?? appConfig.fileConfig?.imageGeneration ?? 'high';
@@ -1742,6 +1773,7 @@ async function saveBase64Image(
           filename,
           user: req.user.id,
           bytes: image.bytes,
+          ...(resolvedConversationId ? { conversationId: resolvedConversationId } : {}),
           width: image.width,
           ...retentionExpiry,
           height: image.height,

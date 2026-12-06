@@ -106,9 +106,12 @@ class EditImageAPI extends Tool {
     };
   }
 
-  async _call(data) {
+  async _call(data, runnableConfig) {
+    const conversationId =
+      runnableConfig?.configurable?.thread_id || this.req?.body?.conversationId;
     const result = await executeEditImage(data, {
       userId: this.userId,
+      conversationId,
       req: this.req,
       uploadImageBuffer: this.uploadImageBuffer,
       resolveFileBuffer: this.resolveFileBuffer.bind(this),

@@ -100,4 +100,40 @@ describe('saveBase64Image records the media type of the bytes it saves', () => {
 
     expect(file.type).toBe(resolveImageMimeType(await sharp(savedBuffer).metadata()));
   });
+
+  it('persists conversationId when provided and ignores "new"', async () => {
+    const png = await sharp({
+      create: { width: 10, height: 10, channels: 4, background: { r: 1, g: 2, b: 3, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
+
+    await saveBase64Image(dataUrl('image/png', png), {
+      req,
+      file_id: 'file-convo',
+      filename: 'tool_img_convo',
+      endpoint: 'openAI',
+      context: 'image_generation',
+      conversationId: 'convo-42',
+    });
+
+    expect(db.createFile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ conversationId: 'convo-42' }),
+      true,
+    );
+
+    await saveBase64Image(dataUrl('image/png', png), {
+      req,
+      file_id: 'file-new',
+      filename: 'tool_img_new',
+      endpoint: 'openAI',
+      context: 'image_generation',
+      conversationId: 'new',
+    });
+
+    expect(db.createFile).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ conversationId: 'new' }),
+      true,
+    );
+  });
 });

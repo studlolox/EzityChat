@@ -5,6 +5,7 @@ import type { TConversation, TFile } from 'librechat-data-provider';
 import { ChatFilesDrawer } from '../ChatFilesDrawer';
 
 const mockUseGetFiles = jest.fn();
+const mockUseGetMessagesByConvoId = jest.fn();
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
@@ -20,6 +21,16 @@ jest.mock('librechat-data-provider', () => {
 
 jest.mock('~/data-provider', () => ({
   useGetFiles: (...args: unknown[]) => mockUseGetFiles(...args),
+  useGetMessagesByConvoId: (...args: unknown[]) => mockUseGetMessagesByConvoId(...args),
+}));
+
+jest.mock('@librechat/chat/components', () => ({
+  DialogImage: ({ isOpen, src, title }: { isOpen: boolean; src: string; title?: string }) =>
+    isOpen ? (
+      <div data-testid="image-lightbox" data-src={src}>
+        {title}
+      </div>
+    ) : null,
 }));
 
 jest.mock('~/hooks', () => ({
@@ -80,6 +91,10 @@ describe('ChatFilesDrawer', () => {
   beforeEach(() => {
     mockUseGetFiles.mockReturnValue({
       data: mockFiles,
+      isLoading: false,
+    });
+    mockUseGetMessagesByConvoId.mockReturnValue({
+      data: [],
       isLoading: false,
     });
 
@@ -183,5 +198,87 @@ describe('ChatFilesDrawer', () => {
 
     expect(mockOnOpenChange).toHaveBeenCalledWith(false);
     expect(mockCloseMenu).toHaveBeenCalled();
+  });
+
+  it('shows uploaded and generated images linked via conversation messages even without File.conversationId', async () => {
+    mockUseGetFiles.mockReturnValue({
+      data: [
+        {
+          file_id: 'img-uploaded-1',
+          filename: 'photo.png',
+          filepath: '/images/user-1/photo.png',
+          bytes: 51200,
+          type: 'image/png',
+        },
+        {
+          file_id: 'pdf-uploaded-1',
+          filename: 'notes.pdf',
+          filepath: '/api/files/download/user-1/pdf-uploaded-1',
+          bytes: 10240,
+          type: 'application/pdf',
+        },
+        {
+          file_id: 'other-img-999',
+          filename: 'unrelated.png',
+          filepath: '/images/user-1/unrelated.png',
+          bytes: 2048,
+          type: 'image/png',
+        },
+      ],
+      isLoading: false,
+    });
+
+    mockUseGetMessagesByConvoId.mockReturnValue({
+      data: [
+        {
+          messageId: 'msg-1',
+          conversationId: 'convo-123',
+          files: [{ file_id: 'img-uploaded-1' }],
+          content: [{ type: 'file', file: { file_id: 'pdf-uploaded-1' } }],
+        },
+        {
+          messageId: 'msg-2',
+          conversationId: 'convo-123',
+          attachments: [
+            {
+              file_id: 'img-generated-2',
+              filename: 'generated.png',
+              filepath: '/images/user-1/generated.png',
+              type: 'image/png',
+              bytes: 65536,
+              messageId: 'msg-2',
+              toolCallId: 'tool-1',
+            },
+            {
+              type: 'web_search',
+              messageId: 'msg-2',
+              toolCallId: 'tool-2',
+            },
+          ],
+        },
+      ],
+      isLoading: false,
+    });
+
+    render(
+      <ChatFilesDrawer open={true} onOpenChange={jest.fn()} conversation={mockConversation} />,
+    );
+
+    expect(screen.getByText('photo.png')).toBeInTheDocument();
+    expect(screen.getByText('notes.pdf')).toBeInTheDocument();
+    expect(screen.getByText('generated.png')).toBeInTheDocument();
+    expect(screen.queryByText('unrelated.png')).not.toBeInTheDocument();
+
+    const previewButtons = screen.getAllByTitle('com_ui_preview_file');
+    fireEvent.click(previewButtons[0]);
+
+    expect(screen.getByTestId('image-lightbox')).toHaveAttribute(
+      'data-src',
+      '/images/user-1/photo.png',
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Packing Checklist')).toBeInTheDocument();
+    });
   });
 });

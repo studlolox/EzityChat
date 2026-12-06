@@ -1,6 +1,14 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSetAtom } from 'jotai';
-import { dataService } from 'librechat-data-provider';
+import { DialogImage } from '@librechat/chat/components';
+import { Constants, apiBaseUrl, dataService } from 'librechat-data-provider';
+import {
+  OGDialog,
+  OGDialogContent,
+  OGDialogHeader,
+  OGDialogTitle,
+  OGDialogDescription,
+} from '@librechat/client';
 import {
   Folder,
   FileText,
@@ -11,15 +19,9 @@ import {
   Upload,
   Loader2,
   Layers,
+  Image as ImageIcon,
 } from 'lucide-react';
-import {
-  OGDialog,
-  OGDialogContent,
-  OGDialogHeader,
-  OGDialogTitle,
-  OGDialogDescription,
-} from '@librechat/client';
-import type { TFile, TConversation } from 'librechat-data-provider';
+import type { TFile, TMessage, TAttachment, TConversation } from 'librechat-data-provider';
 import {
   canvasOpenAtom,
   activeCanvasDocIdAtom,
@@ -29,10 +31,11 @@ import {
 import FilePreviewDialog, {
   formatBytes,
 } from '~/components/Chat/Messages/Content/FilePreviewDialog';
+import { isInternalSandboxArtifact } from '~/components/Chat/Messages/Content/Parts/attachmentTypes';
 import { normalizeCanvasLanguage } from '~/components/Canvas/canvas-language-support';
 import ExportModal from '~/components/Nav/ExportConversation/ExportModal';
-import { useGetFiles } from '~/data-provider';
-import { triggerDownload } from '~/utils';
+import { useGetFiles, useGetMessagesByConvoId } from '~/data-provider';
+import { toAbsoluteFilePath, triggerDownload } from '~/utils';
 import { useLocalize } from '~/hooks';
 
 export interface ChatFilesDrawerProps {
@@ -58,6 +61,168 @@ interface CanvasBoardItem {
   updatedAt?: string;
 }
 
+const IMAGE_EXT_REGEX = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+
+function isImageFile(file: Partial<TFile>): boolean {
+  if (typeof file.type === 'string' && file.type.startsWith('image/')) {
+    return true;
+  }
+  if (typeof file.filepath === 'string' && IMAGE_EXT_REGEX.test(file.filepath)) {
+    return true;
+  }
+  if (typeof file.filename === 'string' && IMAGE_EXT_REGEX.test(file.filename)) {
+    return true;
+  }
+  return false;
+}
+
+function getFallbackFilename(filepath: string): string {
+  const withoutQuery = filepath.split(/[?#]/, 1)[0];
+  const lastSlash = withoutQuery.lastIndexOf('/');
+  const leaf = lastSlash >= 0 ? withoutQuery.slice(lastSlash + 1) : withoutQuery;
+  return leaf || 'file';
+}
+
+function toFallbackFile(
+  candidate: Partial<TFile> & { file_id?: string; filepath?: string; filename?: string },
+  conversationId: string,
+): TFile | null {
+  const fileId = candidate.file_id;
+  const filepath = candidate.filepath ?? '';
+  if (!fileId && !filepath) {
+    return null;
+  }
+
+  return {
+    user: candidate.user ?? '',
+    file_id: fileId ?? filepath,
+    bytes: candidate.bytes ?? 0,
+    embedded: candidate.embedded ?? false,
+    filename: candidate.filename || getFallbackFilename(filepath || fileId || 'file'),
+    filepath,
+    object: 'file',
+    type: candidate.type || (filepath && IMAGE_EXT_REGEX.test(filepath) ? 'image/png' : 'FILE'),
+    usage: candidate.usage ?? 0,
+    width: candidate.width,
+    height: candidate.height,
+    source: candidate.source,
+    conversationId: candidate.conversationId ?? conversationId,
+  };
+}
+
+function collectConversationFiles(
+  allFiles: TFile[],
+  messages: TMessage[],
+  conversation: TConversation | null,
+  conversationId: string,
+): TFile[] {
+  if (!conversationId) {
+    return [];
+  }
+
+  const convoFiles = (conversation as (TConversation & { files?: string[] }) | null)?.files;
+  const convoFileIds = new Set<string>(Array.isArray(convoFiles) ? convoFiles : []);
+  const fallbackFilesById = new Map<string, TFile>();
+
+  const registerFallback = (candidate: Partial<TFile> | TAttachment) => {
+    const record = candidate as Partial<TFile>;
+    if (record.file_id) {
+      convoFileIds.add(record.file_id);
+    }
+    const fallback = toFallbackFile(record, conversationId);
+    if (fallback && !fallbackFilesById.has(fallback.file_id)) {
+      fallbackFilesById.set(fallback.file_id, fallback);
+    }
+  };
+
+  for (const message of messages) {
+    if (Array.isArray(message.files)) {
+      for (const file of message.files) {
+        if (file) {
+          registerFallback(file);
+        }
+      }
+    }
+
+    if (Array.isArray(message.attachments)) {
+      for (const attachment of message.attachments) {
+        if (!attachment || isInternalSandboxArtifact(attachment)) {
+          continue;
+        }
+        const attRecord = attachment as Partial<TFile>;
+        if (!attRecord.file_id && !attRecord.filepath) {
+          continue;
+        }
+        registerFallback(attachment);
+      }
+    }
+
+    if (Array.isArray(message.content)) {
+      for (const part of message.content) {
+        if (!part || typeof part !== 'object') {
+          continue;
+        }
+        const partObj = part as Record<string, unknown>;
+        const imageFile = partObj.image_file as { file_id?: string } | undefined;
+        if (typeof imageFile?.file_id === 'string') {
+          convoFileIds.add(imageFile.file_id);
+        }
+        const nestedFile = partObj.file as { file_id?: string } | undefined;
+        if (typeof nestedFile?.file_id === 'string') {
+          convoFileIds.add(nestedFile.file_id);
+        }
+        if (typeof partObj.file_id === 'string') {
+          convoFileIds.add(partObj.file_id);
+        }
+        if (Array.isArray(partObj.files)) {
+          for (const nested of partObj.files) {
+            const nestedId = (nested as { file_id?: string } | null)?.file_id;
+            if (typeof nestedId === 'string') {
+              convoFileIds.add(nestedId);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const matchedFiles: TFile[] = [];
+  const seenIds = new Set<string>();
+
+  for (const file of allFiles) {
+    const belongsToConversation =
+      file.conversationId === conversationId ||
+      (file as unknown as { convoId?: string }).convoId === conversationId ||
+      convoFileIds.has(file.file_id);
+
+    if (belongsToConversation && !seenIds.has(file.file_id)) {
+      matchedFiles.push(file);
+      seenIds.add(file.file_id);
+    }
+  }
+
+  for (const fallback of fallbackFilesById.values()) {
+    if (!seenIds.has(fallback.file_id)) {
+      matchedFiles.push(fallback);
+      seenIds.add(fallback.file_id);
+    }
+  }
+
+  return matchedFiles;
+}
+
+function renderFileThumbnail(file: TFile, isImg: boolean, thumbSrc: string) {
+  if (thumbSrc) {
+    return (
+      <img src={thumbSrc} alt={file.filename} loading="lazy" className="size-full object-cover" />
+    );
+  }
+  if (isImg) {
+    return <ImageIcon className="size-4" />;
+  }
+  return <FileText className="size-4" />;
+}
+
 export function ChatFilesDrawer({
   open,
   onOpenChange,
@@ -80,29 +245,42 @@ export function ChatFilesDrawer({
   const [canvasDocs, setCanvasDocs] = useState<CanvasDocItem[]>([]);
   const [canvasBoards, setCanvasBoards] = useState<CanvasBoardItem[]>([]);
 
-  // Preview dialog state for files
+  // Preview dialog state for non-image files
   const [previewFileState, setPreviewFileState] = useState<{
     open: boolean;
     file: TFile | null;
   }>({ open: false, file: null });
 
+  // Lightbox dialog state for images
+  const [lightboxState, setLightboxState] = useState<{
+    open: boolean;
+    src: string;
+    title: string;
+  }>({ open: false, src: '', title: '' });
+
   // Export modal state
   const [exportOpen, setExportOpen] = useState(false);
+
+  const hasPersistedConversation =
+    Boolean(conversationId) &&
+    conversationId !== Constants.NEW_CONVO &&
+    conversationId !== Constants.SEARCH;
 
   // Fetch all user files
   const { data: allFiles = [] } = useGetFiles<TFile[]>({
     enabled: open,
   });
 
-  // Filter files that belong to this conversation
-  const chatFiles = useMemo(() => {
-    if (!conversationId) return [];
-    return allFiles.filter(
-      (f) =>
-        f.conversationId === conversationId ||
-        (f as unknown as { convoId?: string }).convoId === conversationId,
-    );
-  }, [allFiles, conversationId]);
+  // Read messages for this conversation so files & images linked via messages appear too
+  const { data: conversationMessages = [] } = useGetMessagesByConvoId(conversationId, {
+    enabled: open && hasPersistedConversation,
+  });
+
+  // Filter files that belong to this conversation (via File.conversationId or message links)
+  const chatFiles = useMemo(
+    () => collectConversationFiles(allFiles, conversationMessages, conversation, conversationId),
+    [allFiles, conversationMessages, conversation, conversationId],
+  );
 
   // Load Canvas documents and mindmap boards for this conversation
   const loadExtras = useCallback(async () => {
@@ -146,6 +324,29 @@ export function ChatFilesDrawer({
     onOpenChange(false);
     closeMenu?.();
   };
+
+  const handleDownloadFile = useCallback((file: TFile) => {
+    const rawTarget = file.filepath || file.file_id;
+    const target = file.filepath ? toAbsoluteFilePath(rawTarget, apiBaseUrl()) : rawTarget;
+    triggerDownload(target, file.filename);
+  }, []);
+
+  const handlePreviewFile = useCallback(
+    (file: TFile) => {
+      if (isImageFile(file) && file.filepath) {
+        setLightboxState({
+          open: true,
+          src: toAbsoluteFilePath(file.filepath, apiBaseUrl()),
+          title: file.filename,
+        });
+        closeMenu?.();
+        return;
+      }
+      setPreviewFileState({ open: true, file });
+      closeMenu?.();
+    },
+    [closeMenu],
+  );
 
   // Filter items by search query
   const filteredFiles = useMemo(() => {
@@ -302,52 +503,55 @@ export function ChatFilesDrawer({
             <div className="space-y-2.5">
               {/* Files */}
               {(activeTab === 'all' || activeTab === 'files') &&
-                filteredFiles.map((file) => (
-                  <div
-                    key={file.file_id}
-                    className="border-border-light bg-surface-secondary/50 hover:bg-surface-secondary hover:border-border-medium flex items-center justify-between rounded-2xl border p-3.5 transition-colors"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="bg-surface-tertiary text-text-secondary flex size-9 shrink-0 items-center justify-center rounded-xl">
-                        <FileText className="size-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-text-primary truncate text-sm font-medium">
-                          {file.filename}
-                        </p>
-                        <p className="text-text-secondary text-2xs flex items-center gap-2">
-                          <span>{formatBytes(file.bytes || 0)}</span>
-                          <span>·</span>
-                          <span className="uppercase">{file.type || 'FILE'}</span>
-                        </p>
-                      </div>
-                    </div>
+                filteredFiles.map((file) => {
+                  const imageFile = isImageFile(file);
+                  const thumbSrc =
+                    imageFile && file.filepath
+                      ? toAbsoluteFilePath(file.filepath, apiBaseUrl())
+                      : '';
 
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPreviewFileState({ open: true, file });
-                          closeMenu?.();
-                        }}
-                        className="hover:bg-surface-tertiary text-text-secondary hover:text-text-primary rounded-lg p-2 transition-colors"
-                        title={localize('com_ui_preview_file')}
-                      >
-                        <Eye className="size-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          triggerDownload(file.filepath || file.file_id, file.filename)
-                        }
-                        className="hover:bg-surface-tertiary text-text-secondary hover:text-text-primary rounded-lg p-2 transition-colors"
-                        title={localize('com_ui_download_file')}
-                      >
-                        <Download className="size-4" />
-                      </button>
+                  return (
+                    <div
+                      key={file.file_id || file.filepath}
+                      className="border-border-light bg-surface-secondary/50 hover:bg-surface-secondary hover:border-border-medium flex items-center justify-between rounded-2xl border p-3.5 transition-colors"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="bg-surface-tertiary text-text-secondary flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl">
+                          {renderFileThumbnail(file, imageFile, thumbSrc)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-text-primary truncate text-sm font-medium">
+                            {file.filename}
+                          </p>
+                          <p className="text-text-secondary text-2xs flex items-center gap-2">
+                            <span>{formatBytes(file.bytes || 0)}</span>
+                            <span>·</span>
+                            <span className="uppercase">{file.type || 'FILE'}</span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handlePreviewFile(file)}
+                          className="hover:bg-surface-tertiary text-text-secondary hover:text-text-primary rounded-lg p-2 transition-colors"
+                          title={localize('com_ui_preview_file')}
+                        >
+                          <Eye className="size-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadFile(file)}
+                          className="hover:bg-surface-tertiary text-text-secondary hover:text-text-primary rounded-lg p-2 transition-colors"
+                          title={localize('com_ui_download_file')}
+                        >
+                          <Download className="size-4" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
 
               {/* Canvas Documents */}
               {(activeTab === 'all' || activeTab === 'canvas') &&
@@ -426,6 +630,20 @@ export function ChatFilesDrawer({
           </div>
         </OGDialogContent>
       </OGDialog>
+
+      {/* Image Lightbox Dialog */}
+      {lightboxState.open && (
+        <DialogImage
+          isOpen={lightboxState.open}
+          onOpenChange={(isOpen) => setLightboxState((prev) => ({ ...prev, open: isOpen }))}
+          src={lightboxState.src}
+          title={lightboxState.title}
+          downloadImage={() =>
+            triggerDownload(lightboxState.src, lightboxState.title || 'image.png')
+          }
+          showDetails={false}
+        />
+      )}
 
       {/* File Preview Dialog */}
       {previewFileState.file && (

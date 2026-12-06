@@ -48,9 +48,12 @@ class ComfyUIAPI extends Tool {
     return value;
   }
 
-  async _call(data) {
+  async _call(data, runnableConfig) {
+    const conversationId =
+      runnableConfig?.configurable?.thread_id || this.req?.body?.conversationId;
     const result = await execute(data, {
       userId: this.userId,
+      conversationId,
       req: this.req,
       uploadImageBuffer: this.uploadImageBuffer,
     });

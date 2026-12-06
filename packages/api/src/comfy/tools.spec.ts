@@ -411,5 +411,39 @@ describe('comfy/tools', () => {
         }),
       );
     });
+
+    it('forwards conversationId to uploadImageBuffer when provided', async () => {
+      const mockBuffer = Buffer.from('FAKE_PNG');
+      jest.spyOn(ComfyImageClient.prototype, 'generate').mockResolvedValue({
+        jobId: 'job-conv',
+        promptId: 'pid-conv',
+        workflow: 'qwen21-turbo',
+        buffer: mockBuffer,
+        byteSize: mockBuffer.length,
+        sha256: 'hash-conv',
+        width: 512,
+        height: 512,
+        mimeType: 'image/png',
+      });
+
+      const mockUploadBuffer = jest.fn().mockResolvedValue({ file_id: 'fil-conv' });
+
+      await executeComfyGenerate(
+        { prompt: 'A serene forest' },
+        {
+          userId: 'user-1',
+          conversationId: 'convo-99',
+          imageOutputPath: tempDir,
+          uploadImageBuffer: mockUploadBuffer,
+          req: { user: { id: 'user-1' } },
+        },
+      );
+
+      expect(mockUploadBuffer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversationId: 'convo-99',
+        }),
+      );
+    });
   });
 });
