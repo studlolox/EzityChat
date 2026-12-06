@@ -272,7 +272,7 @@ function SharedView() {
         value={{ isSharedConvo: true, shareId, hasConfiguredSender: data?.hasConfiguredSender }}
       >
         <AppChatSurface>
-          <div className="bg-presentation relative flex h-screen w-full overflow-hidden">
+          <div className="bg-presentation safe-top-inset relative flex h-dvh w-full overflow-hidden">
             <main className="bg-presentation relative flex w-full grow overflow-hidden">
               {artifactsContainer}
             </main>
@@ -301,7 +301,7 @@ export function SharedLinkUnavailable({
   onRetry: () => void;
 }) {
   return (
-    <div className="flex h-screen flex-col items-center justify-center gap-4 px-4 text-center">
+    <div className="flex h-dvh flex-col items-center justify-center gap-4 px-4 text-center">
       <p>{message}</p>
       <Button type="button" variant="outline" onClick={onRetry} disabled={isRetrying}>
         {isRetrying ? (

@@ -708,7 +708,7 @@ const PromptForm = ({ promptId: promptIdProp }: { promptId?: string }) => {
           <div
             ref={sidePanelRef}
             className={cn(
-              'border-border-medium bg-surface-primary-alt fixed inset-e-0 top-0 z-[110] flex h-full flex-col border-s shadow-xl lg:hidden',
+              'border-border-medium bg-surface-primary-alt safe-top-inset safe-bottom-inset fixed inset-e-0 top-0 z-[110] flex h-full flex-col border-s shadow-xl lg:hidden',
               showSidePanel ? 'translate-x-0' : 'translate-x-full rtl:-translate-x-full',
             )}
             style={{

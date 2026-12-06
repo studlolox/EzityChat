@@ -89,7 +89,7 @@ function AuthLayout({
   };
 
   return (
-    <div className="bg-surface-primary relative flex min-h-screen flex-col">
+    <div className="bg-surface-primary safe-top-inset safe-bottom-inset relative flex min-h-dvh flex-col">
       <Banner />
       <BlinkAnimation active={isFetching}>
         <div className="mt-6 flex h-12 w-full items-center justify-center">

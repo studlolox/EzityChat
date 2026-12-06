@@ -166,7 +166,8 @@ const ImagePreview = ({
               onClick={() => handleOpenChange(false)}
               variant="media"
               size="icon"
-              className="absolute inset-e-4 top-4 z-20"
+              className="absolute inset-e-4 z-20"
+              style={{ top: 'calc(1rem + env(safe-area-inset-top, 0px))' }}
               aria-label={localize('com_ui_close')}
             >
               <X className="size-5" aria-hidden="true" />

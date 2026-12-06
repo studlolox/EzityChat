@@ -58,7 +58,7 @@ export const Banner = ({ onHeightChange }: { onHeightChange?: (height: number) =
   return (
     <div
       ref={bannerRef}
-      className="bg-presentation text-text-primary sticky top-0 z-20 flex items-center px-2 py-1 md:relative"
+      className="bg-presentation text-text-primary sticky top-0 z-20 flex shrink-0 items-center px-2 py-1 md:relative"
     >
       <div
         className={cn(

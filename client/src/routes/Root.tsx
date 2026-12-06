@@ -83,7 +83,6 @@ function KeyboardShortcutsProvider() {
 
 function RootLayout() {
   const [showTerms, setShowTerms] = useState(false);
-  const [bannerHeight, setBannerHeight] = useState(0);
   /** Shared with the drawer so the two agree on the breakpoint-transition frame. */
   const {
     isSmallScreen,
@@ -187,68 +186,70 @@ function RootLayout() {
           <AssistantsMapContext.Provider value={assistantsMap}>
             <AgentsMapContext.Provider value={agentsMap}>
               <PromptGroupsProvider>
-                <Banner onHeightChange={setBannerHeight} />
                 <div
-                  className="flex"
+                  className="bg-surface-canvas safe-top-inset flex flex-col"
                   style={{
-                    height: `calc(var(--visual-viewport-height, 100dvh) - ${bannerHeight}px)`,
+                    height: 'var(--visual-viewport-height, 100dvh)',
                   }}
                 >
-                  <div
-                    className="relative z-0 flex h-full w-full overflow-hidden"
-                    /** Drawer width also defines the uncovered dismiss strip. */
-                    style={
-                      {
-                        [MOBILE_DRAWER_WIDTH_VAR]: drawerStrip
-                          ? MOBILE_DRAWER_STRIP_WIDTH
-                          : MOBILE_DRAWER_FULL_WIDTH,
-                      } as React.CSSProperties
-                    }
-                  >
-                    {/* The drawer stops being painted once it is closed and
-                        settled, so it needs the same travel window the scrim and
-                        the pane's `inert` read. */}
-                    <UnifiedSidebar
-                      isSliding={isSliding}
-                      switchToHistory={newChatSwitchToHistory}
-                    />
+                  <Banner />
+                  <div className="flex min-h-0 flex-1">
                     <div
-                      ref={paneRef}
-                      data-testid="app-pane"
-                      /** Focus target of last resort when the drawer closes on a
-                       *  route that renders no opener. Not in the tab order. */
-                      tabIndex={-1}
-                      className="relative isolate flex h-full max-w-full flex-1 flex-col overflow-hidden focus:outline-hidden"
-                      /** Keep the live conversation out of the drawer's compositor animation. */
-                      /** Recoil's flip is deferred past the opening frames and
-                       *  the closing transition outlives it at the other end, so
-                       *  `isSliding` covers the travel `sidebarExpanded` brackets
-                       *  too late and drops too early. */
-                      inert={isSmallScreen && (sidebarExpanded || isSliding) ? '' : undefined}
+                      className="relative z-0 flex h-full w-full overflow-hidden"
+                      /** Drawer width also defines the uncovered dismiss strip. */
+                      style={
+                        {
+                          [MOBILE_DRAWER_WIDTH_VAR]: drawerStrip
+                            ? MOBILE_DRAWER_STRIP_WIDTH
+                            : MOBILE_DRAWER_FULL_WIDTH,
+                        } as React.CSSProperties
+                      }
                     >
-                      <MCPAppsPolicyProvider
-                        startupConfig={config}
-                        ready={isConfigReady && configError == null}
-                        userId={user?.id}
-                      >
-                        <Outlet />
-                      </MCPAppsPolicyProvider>
-                    </div>
-                    {/* Without the strip the scrim exists only for the travel:
-                      through a close that began while the strip was still on
-                      (disabling it unmounts the scrim at once, but the drawer
-                      needs the whole transition to widen), and through an open
-                      the deferred flip has not committed yet. Once expanded
-                      lands, a full-width drawer covers it, so keeping it
-                      mounted would only expose a duplicate dismiss control. */}
-                    {isSmallScreen && (drawerStrip || (isSliding && !sidebarExpanded)) && (
-                      <MobileDrawerScrim
-                        expanded={sidebarExpanded}
+                      {/* The drawer stops being painted once it is closed and
+                          settled, so it needs the same travel window the scrim and
+                          the pane's `inert` read. */}
+                      <UnifiedSidebar
                         isSliding={isSliding}
-                        prefersReducedMotion={prefersReducedMotion}
-                        onClick={onScrimClick}
+                        switchToHistory={newChatSwitchToHistory}
                       />
-                    )}
+                      <div
+                        ref={paneRef}
+                        data-testid="app-pane"
+                        /** Focus target of last resort when the drawer closes on a
+                         *  route that renders no opener. Not in the tab order. */
+                        tabIndex={-1}
+                        className="relative isolate flex h-full max-w-full flex-1 flex-col overflow-hidden focus:outline-hidden"
+                        /** Keep the live conversation out of the drawer's compositor animation. */
+                        /** Recoil's flip is deferred past the opening frames and
+                         *  the closing transition outlives it at the other end, so
+                         *  `isSliding` covers the travel `sidebarExpanded` brackets
+                         *  too late and drops too early. */
+                        inert={isSmallScreen && (sidebarExpanded || isSliding) ? '' : undefined}
+                      >
+                        <MCPAppsPolicyProvider
+                          startupConfig={config}
+                          ready={isConfigReady && configError == null}
+                          userId={user?.id}
+                        >
+                          <Outlet />
+                        </MCPAppsPolicyProvider>
+                      </div>
+                      {/* Without the strip the scrim exists only for the travel:
+                        through a close that began while the strip was still on
+                        (disabling it unmounts the scrim at once, but the drawer
+                        needs the whole transition to widen), and through an open
+                        the deferred flip has not committed yet. Once expanded
+                        lands, a full-width drawer covers it, so keeping it
+                        mounted would only expose a duplicate dismiss control. */}
+                      {isSmallScreen && (drawerStrip || (isSliding && !sidebarExpanded)) && (
+                        <MobileDrawerScrim
+                          expanded={sidebarExpanded}
+                          isSliding={isSliding}
+                          prefersReducedMotion={prefersReducedMotion}
+                          onClick={onScrimClick}
+                        />
+                      )}
+                    </div>
                   </div>
                 </div>
               </PromptGroupsProvider>
